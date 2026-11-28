@@ -1,12 +1,11 @@
-name: Baseball Live Radar
+name: Sports Live Radar
 
 on:
-  # 允許在 GitHub 網頁上手動點選按鈕立即測試
   workflow_dispatch:
   schedule:
-    # UTC 22:30 = 台灣時間 06:30 (美職早場開打)
-    - cron: '30 22 * * *'
-    # UTC 04:30 = 台灣時間 12:30 (美職午場 + 日韓職午場)
+    # UTC 00:00 = 台灣時間 08:00 (NHL 冰球主力時段 + MLB 美職早場)
+    - cron: '0 0 * * *'
+    # UTC 04:30 = 台灣時間 12:30 (NHL 午場 + 日韓職午場)
     - cron: '30 4 * * *'
     # UTC 09:30 = 台灣時間 17:30 (日職 / 韓職 / 中職晚場)
     - cron: '30 9 * * *'

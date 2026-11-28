@@ -143,7 +143,6 @@ def scan_league(league, today_str):
                         )
 
 if __name__ == "__main__":
-    send_iphone_alert("✅ 測試成功", "雲端推播連線正常！")
     start_ts = time.time()
     tw_now = get_tw_time()
     print(f"📡 雲端棒球走地雷達啟動（台灣時間：{tw_now.strftime('%Y-%m-%d %H:%M:%S')}）")

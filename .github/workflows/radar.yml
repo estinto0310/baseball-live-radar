@@ -3,12 +3,13 @@ name: Sports Live Radar
 on:
   workflow_dispatch:
   schedule:
-    # UTC 00:00 = 台灣時間 08:00 (NHL 冰球主力時段 + MLB 美職早場)
+    # UTC 00:00 = 台灣時間 08:00 (NHL 冰球主力時段)
     - cron: '0 0 * * *'
-    # UTC 04:30 = 台灣時間 12:30 (NHL 午場 + 日韓職午場)
+    # UTC 04:30 = 台灣時間 12:30 (NHL 午場與賽後自動對獎)
     - cron: '30 4 * * *'
-    # UTC 09:30 = 台灣時間 17:30 (日職 / 韓職 / 中職晚場)
-    - cron: '30 9 * * *'
+
+permissions:
+  contents: write
 
 jobs:
   run-radar:
@@ -30,3 +31,12 @@ jobs:
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: python radar_cloud.py
+
+      - name: Save Spreadsheet Records to Repo
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add nhl_records.csv
+          git diff --staged --quiet || git commit -m "Auto-update NHL records spreadsheet"
+          git push

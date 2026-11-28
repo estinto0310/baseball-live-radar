@@ -1,0 +1,33 @@
+name: Baseball Live Radar
+
+on:
+  # 允許在 GitHub 網頁上手動點選按鈕立即測試
+  workflow_dispatch:
+  schedule:
+    # UTC 22:30 = 台灣時間 06:30 (美職早場開打)
+    - cron: '30 22 * * *'
+    # UTC 04:30 = 台灣時間 12:30 (美職午場 + 日韓職午場)
+    - cron: '30 4 * * *'
+    # UTC 09:30 = 台灣時間 17:30 (日職 / 韓職 / 中職晚場)
+    - cron: '30 9 * * *'
+
+jobs:
+  run-radar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Live Radar
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python radar_cloud.py

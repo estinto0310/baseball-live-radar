@@ -58,7 +58,6 @@ def parse_handicap_value(bet_text):
     return base
 
 def load_existing_records():
-    """讀取既有的試算表紀錄，避免重複寫入並持續追蹤未完賽場次"""
     records = {}
     if not os.path.exists(CSV_FILE):
         return records
@@ -71,7 +70,6 @@ def load_existing_records():
     return records
 
 def save_all_records(records):
-    """將最新紀錄寫入 UTF-8-SIG 格式 CSV（Excel 與 Google 試算表皆可直接開啟）"""
     with open(CSV_FILE, mode="w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=CSV_HEADERS)
         writer.writeheader()
@@ -124,7 +122,7 @@ def scan_nhl_and_record(today_str, records):
         s_fav = s_away if fav_team == away_team else s_home
         s_dog = s_home if fav_team == away_team else s_away
 
-        # 1. 若比賽已結束，自動對獎並更新試算表中的「待完賽」紀錄
+        # 1. 比賽結束後自動對獎更新試算表
         if "結束" in status_text:
             for rule_tag, target_side in [("R2", "FAV"), ("R4", "DOG")]:
                 rec_key = f"{box_id}_{rule_tag}"
@@ -145,82 +143,81 @@ def scan_nhl_and_record(today_str, records):
                     print(f"📊 [自動對獎寫入] {fav_team} vs {dog_team} ({rule_tag}) -> {win_res} / {cov_res}")
             continue
 
-        # 2. 僅在正規時間 第1節~第3節 偵測新訊號
+        # 2. 僅在正規時間 第1節~第3節 偵測訊號
         m_period = re.search(r"第(\d+)節", status_text)
         if not m_period or int(m_period.group(1)) > 3:
             continue
 
         if box_id not in game_states:
-            game_states[box_id] = {"first_scorer": None, "stage": 0}
+            game_states[box_id] = {"first_scorer": None, "r2_triggered": False, "r4_triggered": False}
         st = game_states[box_id]
 
+        # 鎖定開局誰先破蛋
         if st["first_scorer"] is None and (s_fav > 0 or s_dog > 0):
             if s_fav > s_dog:
                 st["first_scorer"] = "FAV"
             elif s_dog > s_fav:
                 st["first_scorer"] = "DOG"
-                st["stage"] = 1
 
-        if st["first_scorer"] == "DOG":
-            # 規則 2：強隊超車
-            if st["stage"] == 1 and s_fav > s_dog:
-                st["stage"] = 2
-                rec_key = f"{box_id}_R2"
-                if rec_key not in sent_alerts:
-                    sent_alerts.add(rec_key)
-                    tw_time_str = get_tw_time().strftime("%H:%M:%S")
-                    records[rec_key] = {
-                        "比賽日期": today_str,
-                        "比賽ID": box_id,
-                        "觸發規則": "R2",
-                        "觸發時段": status_text,
-                        "觸發時間(台灣)": tw_time_str,
-                        "讓分強隊": fav_team,
-                        "受讓弱隊": dog_team,
-                        "賽前初盤": bet_text,
-                        "觸發時比分(強:弱)": f"{s_fav}:{s_dog}",
-                        "最終比分(強:弱)": "-",
-                        "比賽狀態": "進行中",
-                        "推薦方向是否贏球": "待完賽",
-                        "推薦方向是否過盤": "待完賽"
-                    }
-                    updated = True
-                    send_iphone_alert(
-                        f"🏒 [NHL紀錄] 規則2：強隊超車 ({status_text})",
-                        f"強隊【{fav_team}】反超為 {s_fav}:{s_dog}（弱隊：{dog_team}）\n初盤：{bet_text}\n已自動寫入試算表追蹤賽果！",
-                        priority="high",
-                        tags="ice_hockey,memo"
-                    )
+        # 規則 2：弱隊先得分 -> 強隊反超前 (s_fav > s_dog)
+        if st["first_scorer"] == "DOG" and not st["r2_triggered"] and s_fav > s_dog:
+            st["r2_triggered"] = True
+            rec_key = f"{box_id}_R2"
+            if rec_key not in sent_alerts:
+                sent_alerts.add(rec_key)
+                tw_time_str = get_tw_time().strftime("%H:%M:%S")
+                records[rec_key] = {
+                    "比賽日期": today_str,
+                    "比賽ID": box_id,
+                    "觸發規則": "R2",
+                    "觸發時段": status_text,
+                    "觸發時間(台灣)": tw_time_str,
+                    "讓分強隊": fav_team,
+                    "受讓弱隊": dog_team,
+                    "賽前初盤": bet_text,
+                    "觸發時比分(強:弱)": f"{s_fav}:{s_dog}",
+                    "最終比分(強:弱)": "-",
+                    "比賽狀態": "進行中",
+                    "推薦方向是否贏球": "待完賽",
+                    "推薦方向是否過盤": "待完賽"
+                }
+                updated = True
+                send_iphone_alert(
+                    f"🏒 [NHL紀錄] 規則2：強隊超車 ({status_text})",
+                    f"強隊【{fav_team}】反超為 {s_fav}:{s_dog}（弱隊：{dog_team}）\n初盤：{bet_text}\n已自動寫入試算表追蹤賽果！",
+                    priority="high",
+                    tags="ice_hockey,memo"
+                )
 
-            # 規則 4：弱隊二度超車
-            elif st["stage"] == 2 and s_dog > s_fav:
-                st["stage"] = 3
-                rec_key = f"{box_id}_R4"
-                if rec_key not in sent_alerts:
-                    sent_alerts.add(rec_key)
-                    tw_time_str = get_tw_time().strftime("%H:%M:%S")
-                    records[rec_key] = {
-                        "比賽日期": today_str,
-                        "比賽ID": box_id,
-                        "觸發規則": "R4",
-                        "觸發時段": status_text,
-                        "觸發時間(台灣)": tw_time_str,
-                        "讓分強隊": fav_team,
-                        "受讓弱隊": dog_team,
-                        "賽前初盤": bet_text,
-                        "觸發時比分(強:弱)": f"{s_dog}:{s_fav}",
-                        "最終比分(強:弱)": "-",
-                        "比賽狀態": "進行中",
-                        "推薦方向是否贏球": "待完賽",
-                        "推薦方向是否過盤": "待完賽"
-                    }
-                    updated = True
-                    send_iphone_alert(
-                        f"🚨 [NHL紀錄] 規則4：弱隊二度超車 ({status_text})",
-                        f"弱隊【{dog_team}】再度超前為 {s_dog}:{s_fav}（強隊：{fav_team}）\n初盤：{bet_text}\n已自動寫入試算表追蹤賽果！",
-                        priority="urgent",
-                        tags="ice_hockey,memo"
-                    )
+        # 規則 4（修正版）：強隊先得分 -> 弱隊反超前 (s_dog > s_fav)
+        if st["first_scorer"] == "FAV" and not st["r4_triggered"] and s_dog > s_fav:
+            st["r4_triggered"] = True
+            rec_key = f"{box_id}_R4"
+            if rec_key not in sent_alerts:
+                sent_alerts.add(rec_key)
+                tw_time_str = get_tw_time().strftime("%H:%M:%S")
+                records[rec_key] = {
+                    "比賽日期": today_str,
+                    "比賽ID": box_id,
+                    "觸發規則": "R4",
+                    "觸發時段": status_text,
+                    "觸發時間(台灣)": tw_time_str,
+                    "讓分強隊": fav_team,
+                    "受讓弱隊": dog_team,
+                    "賽前初盤": bet_text,
+                    "觸發時比分(強:弱)": f"{s_fav}:{s_dog}",
+                    "最終比分(強:弱)": "-",
+                    "比賽狀態": "進行中",
+                    "推薦方向是否贏球": "待完賽",
+                    "推薦方向是否過盤": "待完賽"
+                }
+                updated = True
+                send_iphone_alert(
+                    f"🚨 [NHL紀錄] 規則4：弱隊超車 ({status_text})",
+                    f"強隊先得分後，弱隊【{dog_team}】反超為 {s_dog}:{s_fav}（強隊：{fav_team}）\n初盤：{bet_text}\n已自動寫入試算表追蹤賽果！",
+                    priority="urgent",
+                    tags="ice_hockey,memo"
+                )
 
     if updated:
         save_all_records(records)
@@ -229,7 +226,6 @@ if __name__ == "__main__":
     start_ts = time.time()
     tw_now = get_tw_time()
     records = load_existing_records()
-    # 確保首次執行即建立表頭
     if not os.path.exists(CSV_FILE):
         save_all_records(records)
 

@@ -159,7 +159,7 @@ def scan_nhl_and_record(today_str, records):
             elif s_dog > s_fav:
                 st["first_scorer"] = "DOG"
 
-        # 規則 2：弱隊先得分 -> 強隊反超前 (s_fav > s_dog)
+        # 內部規則 2 -> 對外包裝為【Alpha-1 模型】（完全不提超車與進球順序）
         if st["first_scorer"] == "DOG" and not st["r2_triggered"] and s_fav > s_dog:
             st["r2_triggered"] = True
             rec_key = f"{box_id}_R2"
@@ -183,13 +183,13 @@ def scan_nhl_and_record(today_str, records):
                 }
                 updated = True
                 send_iphone_alert(
-                    f"🏒 [NHL紀錄] 規則2：強隊超車 ({status_text})",
-                    f"強隊【{fav_team}】反超為 {s_fav}:{s_dog}（弱隊：{dog_team}）\n初盤：{bet_text}\n已自動寫入試算表追蹤賽果！",
+                    f"🏒 [NHL 雷達] Alpha-1 動能訊號 ({status_text})",
+                    f"關注標的：【{fav_team}】\n目前比分：{fav_team} {s_fav} : {s_dog} {dog_team}\n賽前參考：{show_team} {bet_text}\n💡 模型觸發高勝率區間，請留意場中水位",
                     priority="high",
-                    tags="ice_hockey,memo"
+                    tags="ice_hockey,chart_with_upwards_trend"
                 )
 
-        # 規則 4（修正版）：強隊先得分 -> 弱隊反超前 (s_dog > s_fav)
+        # 內部規則 4 -> 對外包裝為【Beta-2 特級訊號】（完全不提超車與進球順序）
         if st["first_scorer"] == "FAV" and not st["r4_triggered"] and s_dog > s_fav:
             st["r4_triggered"] = True
             rec_key = f"{box_id}_R4"
@@ -213,10 +213,10 @@ def scan_nhl_and_record(today_str, records):
                 }
                 updated = True
                 send_iphone_alert(
-                    f"🚨 [NHL紀錄] 規則4：弱隊超車 ({status_text})",
-                    f"強隊先得分後，弱隊【{dog_team}】反超為 {s_dog}:{s_fav}（強隊：{fav_team}）\n初盤：{bet_text}\n已自動寫入試算表追蹤賽果！",
+                    f"🚨 [NHL 雷達] Beta-2 特級訊號 ({status_text})",
+                    f"關注標的：【{dog_team}】\n目前比分：{dog_team} {s_dog} : {s_fav} {fav_team}\n賽前參考：{show_team} {bet_text}\n💡 觸發高賠率動能區間，請留意場中水位",
                     priority="urgent",
-                    tags="ice_hockey,memo"
+                    tags="ice_hockey,fire"
                 )
 
     if updated:

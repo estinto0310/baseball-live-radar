@@ -10,6 +10,7 @@ NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "sam-baseball-radar-test")
 SCAN_INTERVAL = 45       # 每 45 秒掃描一次
 RUN_DURATION_SEC = 19800 # 單次排程持續運行 5.5 小時
 CSV_FILE = "nhl_records.csv"
+OU_CSV_FILE = "nhl_ou_records.csv"
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
@@ -19,6 +20,11 @@ CSV_HEADERS = [
     "比賽日期", "比賽ID", "觸發規則", "觸發時段", "觸發時間(台灣)",
     "讓分強隊", "受讓弱隊", "賽前初盤", "觸發時比分(強:弱)",
     "最終比分(強:弱)", "比賽狀態", "推薦方向是否贏球", "推薦方向是否過盤"
+]
+
+OU_CSV_HEADERS = [
+    "比賽日期", "比賽ID", "客隊", "主隊", "初盤大小分文字", "初盤大小分門檻",
+    "第1節總分", "前2節總分", "最終總分", "比賽狀態", "大小分賽果"
 ]
 
 game_states = {}
@@ -57,30 +63,74 @@ def parse_handicap_value(bet_text):
         return base + 0.25
     return base
 
-def load_existing_records():
+def parse_ou_value(ou_text):
+    txt = str(ou_text).strip()
+    m = re.search(r"(\d+(?:\.\d+)?)\s*分?(.*)", txt)
+    if not m:
+        return None
+    base = float(m.group(1))
+    if base < 4.0 or base > 9.5:
+        return None
+    tail = m.group(2)
+    if "贏50" in tail:
+        return base - 0.25
+    elif "輸50" in tail:
+        return base + 0.25
+    return base
+
+def extract_ou_near_onbox(onbox):
+    """在賽前或開打初期從相鄰對戰表擷取 '今日大小盤口'"""
+    search_targets = []
+    if onbox.parent:
+        search_targets.append(onbox.parent)
+        sib = onbox.parent.find_next_sibling()
+        if sib:
+            search_targets.append(sib)
+    sib_direct = onbox.find_next_sibling()
+    if sib_direct:
+        search_targets.append(sib_direct)
+
+    for container in search_targets:
+        for td in container.find_all("td"):
+            if "今日大小盤口" in td.get_text(strip=True):
+                tr = td.find_parent("tr")
+                if not tr:
+                    continue
+                cells = [c.get_text(strip=True) for c in tr.find_all(["td", "th"])]
+                for cell_txt in cells:
+                    if "今日大小盤口" in cell_txt or not cell_txt:
+                        continue
+                    val = parse_ou_value(cell_txt)
+                    if val is not None:
+                        return cell_txt, val
+    return None, None
+
+def load_csv_dict(filepath, key_fn, track_set=None):
     records = {}
-    if not os.path.exists(CSV_FILE):
+    if not os.path.exists(filepath):
         return records
-    with open(CSV_FILE, mode="r", encoding="utf-8-sig", newline="") as f:
+    with open(filepath, mode="r", encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
         for row in reader:
-            key = f"{row['比賽ID']}_{row['觸發規則']}"
-            records[key] = row
-            sent_alerts.add(key)
+            k = key_fn(row)
+            records[k] = row
+            if track_set is not None:
+                track_set.add(k)
     return records
 
-def save_all_records(records):
-    with open(CSV_FILE, mode="w", encoding="utf-8-sig", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=CSV_HEADERS)
+def save_csv_dict(filepath, headers, records):
+    with open(filepath, mode="w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=headers)
         writer.writeheader()
         for row in records.values():
             writer.writerow(row)
 
-def scan_nhl_and_record(today_str, records):
+def scan_nhl_and_record(today_str, records, ou_records):
     url = f"https://www.playsport.cc/livescore.php?aid=91&gamedate={today_str}"
     resp = requests.get(url, headers=HEADERS, timeout=15)
     soup = BeautifulSoup(resp.text, "html.parser")
     updated = False
+    ou_updated = False
 
     for box in soup.find_all("div", class_="js-gameOnbox"):
         box_id = box.get("id", "").replace("gamebox-", "")
@@ -89,9 +139,57 @@ def scan_nhl_and_record(today_str, records):
 
         inn_el = box.find(id=f"{box_id}_inning_big")
         status_text = inn_el.get_text(strip=True) if inn_el else ""
-
         away_team = box.get("data-namea", "").strip()
         home_team = box.get("data-nameh", "").strip()
+
+        # --- A. 大小分初盤快照與賽後對獎 ---
+        if box_id not in ou_records and "結束" not in status_text:
+            ou_text, ou_line = extract_ou_near_onbox(box)
+            if ou_line is not None and away_team and home_team:
+                ou_records[box_id] = {
+                    "比賽日期": today_str,
+                    "比賽ID": box_id,
+                    "客隊": away_team,
+                    "主隊": home_team,
+                    "初盤大小分文字": ou_text,
+                    "初盤大小分門檻": ou_line,
+                    "第1節總分": "-",
+                    "前2節總分": "-",
+                    "最終總分": "-",
+                    "比賽狀態": "待完賽",
+                    "大小分賽果": "待完賽"
+                }
+                ou_updated = True
+                print(f"📝 [大小分建檔] {away_team} vs {home_team} | 初盤：{ou_text} ({ou_line})")
+
+        if "結束" in status_text and box_id in ou_records and ou_records[box_id]["比賽狀態"] != "已完賽":
+            asr_end = box.find(id=f"{box_id}_asr") or box.find(id=f"{box_id}_asr_big")
+            hsr_end = box.find(id=f"{box_id}_hsr") or box.find(id=f"{box_id}_hsr_big")
+            if asr_end and hsr_end:
+                a_s, h_s = asr_end.get_text(strip=True), hsr_end.get_text(strip=True)
+                if a_s.isdigit() and h_s.isdigit():
+                    final_tot = int(a_s) + int(h_s)
+                    line_val = float(ou_records[box_id]["初盤大小分門檻"])
+                    ou_res = "走水" if final_tot == line_val else ("大分過盤" if final_tot > line_val else "小分過盤")
+
+                    p1_tot, p2_tot = "-", "-"
+                    as1, hs1 = box.find(id=f"{box_id}_as1"), box.find(id=f"{box_id}_hs1")
+                    as2, hs2 = box.find(id=f"{box_id}_as2"), box.find(id=f"{box_id}_hs2")
+                    if as1 and hs1 and as1.get_text(strip=True).isdigit() and hs1.get_text(strip=True).isdigit():
+                        p1_val = int(as1.get_text(strip=True)) + int(hs1.get_text(strip=True))
+                        p1_tot = p1_val
+                        if as2 and hs2 and as2.get_text(strip=True).isdigit() and hs2.get_text(strip=True).isdigit():
+                            p2_tot = p1_val + int(as2.get_text(strip=True)) + int(hs2.get_text(strip=True))
+
+                    ou_records[box_id]["第1節總分"] = p1_tot
+                    ou_records[box_id]["前2節總分"] = p2_tot
+                    ou_records[box_id]["最終總分"] = final_tot
+                    ou_records[box_id]["比賽狀態"] = "已完賽"
+                    ou_records[box_id]["大小分賽果"] = ou_res
+                    ou_updated = True
+                    print(f"📊 [大小分對獎] {away_team} vs {home_team} | 總分 {final_tot} vs {line_val} -> {ou_res}")
+
+        # --- B. 讓分盤 Alpha-1 / Beta-2 訊號偵測與對獎 ---
         show_team_el = box.find(id=f"{box_id}_showTeam")
         bet_el = box.find(id=f"{box_id}_bet")
         if not (away_team and home_team and show_team_el and bet_el):
@@ -122,7 +220,6 @@ def scan_nhl_and_record(today_str, records):
         s_fav = s_away if fav_team == away_team else s_home
         s_dog = s_home if fav_team == away_team else s_away
 
-        # 1. 比賽結束後自動對獎更新試算表
         if "結束" in status_text:
             for rule_tag, target_side in [("R2", "FAV"), ("R4", "DOG")]:
                 rec_key = f"{box_id}_{rule_tag}"
@@ -140,10 +237,9 @@ def scan_nhl_and_record(today_str, records):
                     records[rec_key]["推薦方向是否贏球"] = win_res
                     records[rec_key]["推薦方向是否過盤"] = cov_res
                     updated = True
-                    print(f"📊 [自動對獎寫入] {fav_team} vs {dog_team} ({rule_tag}) -> {win_res} / {cov_res}")
+                    print(f"📊 [讓分對獎] {fav_team} vs {dog_team} ({rule_tag}) -> {win_res} / {cov_res}")
             continue
 
-        # 2. 僅在正規時間 第1節~第3節 偵測訊號
         m_period = re.search(r"第(\d+)節", status_text)
         if not m_period or int(m_period.group(1)) > 3:
             continue
@@ -152,14 +248,12 @@ def scan_nhl_and_record(today_str, records):
             game_states[box_id] = {"first_scorer": None, "r2_triggered": False, "r4_triggered": False}
         st = game_states[box_id]
 
-        # 鎖定開局誰先破蛋
         if st["first_scorer"] is None and (s_fav > 0 or s_dog > 0):
             if s_fav > s_dog:
                 st["first_scorer"] = "FAV"
             elif s_dog > s_fav:
                 st["first_scorer"] = "DOG"
 
-        # 內部規則 2 -> 對外包裝為【Alpha-1 模型】（完全不提超車與進球順序）
         if st["first_scorer"] == "DOG" and not st["r2_triggered"] and s_fav > s_dog:
             st["r2_triggered"] = True
             rec_key = f"{box_id}_R2"
@@ -189,7 +283,6 @@ def scan_nhl_and_record(today_str, records):
                     tags="ice_hockey,chart_with_upwards_trend"
                 )
 
-        # 內部規則 4 -> 對外包裝為【Beta-2 特級訊號】（完全不提超車與進球順序）
         if st["first_scorer"] == "FAV" and not st["r4_triggered"] and s_dog > s_fav:
             st["r4_triggered"] = True
             rec_key = f"{box_id}_R4"
@@ -220,26 +313,8 @@ def scan_nhl_and_record(today_str, records):
                 )
 
     if updated:
-        save_all_records(records)
+        save_csv_dict(CSV_FILE, CSV_HEADERS, records)
+    if ou_updated:
+        save_csv_dict(OU_CSV_FILE, OU_CSV_HEADERS, ou_records)
 
-if __name__ == "__main__":
-    start_ts = time.time()
-    tw_now = get_tw_time()
-    records = load_existing_records()
-    if not os.path.exists(CSV_FILE):
-        save_all_records(records)
-
-    print(f"📡 NHL 冰球自動觀察＋試算表紀錄器啟動（台灣時間：{tw_now.strftime('%Y-%m-%d %H:%M:%S')}）")
-
-    while (time.time() - start_ts) < RUN_DURATION_SEC:
-        tw_now = get_tw_time()
-        today_str = tw_now.strftime("%Y%m%d")
-        try:
-            scan_nhl_and_record(today_str, records)
-        except Exception as e:
-            print(f"[{tw_now.strftime('%H:%M:%S')}] NHL 掃描異常: {e}")
-
-        print(f"[{tw_now.strftime('%H:%M:%S')}] 掃描完成 | 累計試算表紀錄：{len(records)} 筆")
-        time.sleep(SCAN_INTERVAL)
-
-    print("🏁 本時段巡邏結束，準備將最新試算表儲存回 GitHub。")
+if __name__ == "__main

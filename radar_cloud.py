@@ -317,4 +317,28 @@ def scan_nhl_and_record(today_str, records, ou_records):
     if ou_updated:
         save_csv_dict(OU_CSV_FILE, OU_CSV_HEADERS, ou_records)
 
-if __name__ == "__main
+if __name__ == "__main__":
+    start_ts = time.time()
+    tw_now = get_tw_time()
+    records = load_csv_dict(CSV_FILE, lambda r: f"{r['比賽ID']}_{r['觸發規則']}", sent_alerts)
+    ou_records = load_csv_dict(OU_CSV_FILE, lambda r: r["比賽ID"])
+
+    if not os.path.exists(CSV_FILE):
+        save_csv_dict(CSV_FILE, CSV_HEADERS, records)
+    if not os.path.exists(OU_CSV_FILE):
+        save_csv_dict(OU_CSV_FILE, OU_CSV_HEADERS, ou_records)
+
+    print(f"📡 NHL 冰球全自動雷達＋雙試算表紀錄器啟動（台灣時間：{tw_now.strftime('%Y-%m-%d %H:%M:%S')}）")
+
+    while (time.time() - start_ts) < RUN_DURATION_SEC:
+        tw_now = get_tw_time()
+        today_str = tw_now.strftime("%Y%m%d")
+        try:
+            scan_nhl_and_record(today_str, records, ou_records)
+        except Exception as e:
+            print(f"[{tw_now.strftime('%H:%M:%S')}] NHL 掃描異常: {e}")
+
+        print(f"[{tw_now.strftime('%H:%M:%S')}] 掃描完成 | 讓分訊號：{len(records)} 筆 | 大小分場次：{len(ou_records)} 場")
+        time.sleep(SCAN_INTERVAL)
+
+    print("🏁 本時段巡邏結束，準備將雙試算表儲存回 GitHub。")

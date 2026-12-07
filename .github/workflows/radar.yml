@@ -1,10 +1,10 @@
-name: NHL Live Radar Cloud Monitor
+name: NHL & NBA Live Radar Cloud Monitor
 
 on:
   schedule:
     # 第一班：台灣時間 02:15 (UTC 18:15) 啟動，巡邏至 07:45（覆蓋凌晨美東場次）
     - cron: '15 18 * * *'
-    # 第二班：台灣時間 07:50 (UTC 23:50) 啟動，巡邏至 13:20（覆蓋早場、美西場與完賽結算）
+    # 第二班：台灣時間 07:50 (UTC 23:50) 啟動，巡邏至 13:20（覆蓋早場、NBA 全場與完賽結算）
     - cron: '50 23 * * *'
   workflow_dispatch:
 
@@ -30,7 +30,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests beautifulsoup4
 
-      - name: Run NHL Radar & Auto Logger
+      - name: Run NHL & NBA Radar Logger
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: |
@@ -41,6 +41,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add nhl_records.csv nhl_ou_records.csv
-          git diff --staged --quiet || git commit -m "Auto-update NHL records spreadsheets"
+          git add nhl_records.csv nhl_ou_records.csv nba_records.csv
+          git diff --staged --quiet || git commit -m "Auto-update NHL & NBA records spreadsheets"
           git push

@@ -1,4 +1,4 @@
-﻿import os
+import os
 import csv
 import requests
 from datetime import datetime, timezone, timedelta
@@ -9,7 +9,8 @@ ADMIN_CHAT_ID = "1037730962"
 RECORD_FILES = [
     ("🏀 NBA Beta-2 模型", "nba_records.csv"),
     ("🏒 NHL Alpha-1 模型", "nhl_records.csv"),
-    ("🏒 NHL Gamma-3 大小分", "nhl_ou_records.csv"),`n    ("⚽ 五大聯賽 Soccer Delta-4", "soccer_delta4_records.csv"),
+    ("🏒 NHL Gamma-3 大小分", "nhl_ou_records.csv"),
+    ("⚽ 五大聯賽 Soccer Delta-4", "soccer_delta4_records.csv"),
 ]
 
 def parse_date(row: dict):

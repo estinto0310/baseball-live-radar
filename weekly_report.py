@@ -9,7 +9,7 @@ ADMIN_CHAT_ID = "1037730962"
 RECORD_FILES = [
     ("🏀 NBA Beta-2 模型", "nba_records.csv"),
     ("🏒 NHL Alpha-1 模型", "nhl_records.csv"),
-    ("🏒 NHL Gamma-3 大小分", "nhl_ou_records.csv"),
+    ("🏒 NHL Gamma-3 大小分", "nhl_ou_records.csv"),`n    ("⚽ 五大聯賽 Soccer Delta-4", "soccer_delta4_records.csv"),
 ]
 
 def parse_date(row: dict):
@@ -148,3 +148,4 @@ def send_admin_report(text: str):
 if __name__ == "__main__":
     msg = generate_weekly_report()
     send_admin_report(msg)
+

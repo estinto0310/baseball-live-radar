@@ -1,0 +1,113 @@
+import os
+import json
+import requests
+from datetime import datetime, timezone, timedelta
+
+TG_BOT_TOKEN = os.getenv("TG_BOT_TOKEN", "")
+SUBSCRIBERS_FILE = "subscribers.json"
+OFFSET_FILE = "tg_offset.txt"
+
+def load_subscribers():
+    if os.path.exists(SUBSCRIBERS_FILE):
+        with open(SUBSCRIBERS_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {}
+
+def save_subscribers(subs):
+    with open(SUBSCRIBERS_FILE, "w", encoding="utf-8") as f:
+        json.dump(subs, f, ensure_ascii=False, indent=2)
+
+def encode_watermark(chat_id: str) -> str:
+    """將測試者的 chat_id 轉為零寬字元隱形浮水印（防複製外流）"""
+    binary = bin(int(abs(int(chat_id))))[2:]
+    zw_map = {"0": "\u200b", "1": "\u200c"}
+    return "".join(zw_map[b] for b in binary) + "\u200d"
+
+def sync_new_subscribers():
+    """檢查並登記所有點擊 /start 的新測試員，自動發送歡迎詞"""
+    if not TG_BOT_TOKEN:
+        print("⚠️ 未設定 TG_BOT_TOKEN")
+        return load_subscribers()
+
+    subs = load_subscribers()
+    offset = 0
+    if os.path.exists(OFFSET_FILE):
+        with open(OFFSET_FILE, "r") as f:
+            content = f.read().strip()
+            if content.isdigit():
+                offset = int(content)
+
+    url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/getUpdates"
+    try:
+        resp = requests.get(url, params={"offset": offset, "timeout": 5}, timeout=10).json()
+    except Exception as e:
+        print("讀取 Telegram 更新失敗:", e)
+        return subs
+
+    if not resp.get("ok"):
+        return subs
+
+    tw_tz = timezone(timedelta(hours=8))
+    now_str = datetime.now(tw_tz).strftime("%Y-%m-%d %H:%M")
+    max_update_id = offset
+
+    for item in resp.get("result", []):
+        update_id = item["update_id"]
+        if update_id >= max_update_id:
+            max_update_id = update_id + 1
+
+        msg = item.get("message", {})
+        chat = msg.get("chat", {})
+        chat_id = str(chat.get("id", ""))
+        first_name = chat.get("first_name", "球友")
+        username = chat.get("username", "")
+
+        if chat_id and chat_id not in subs:
+            subs[chat_id] = {
+                "name": first_name,
+                "username": username,
+                "joined_at": now_str,
+                "active": True
+            }
+            welcome_text = (
+                f"👋 哈囉 {first_name}！歡迎加入 **Samuel 跨界運動量化雷達站** 測試行列。\n\n"
+                f"✅ 你的手機一對一推播通道已正式開通！\n"
+                f"每當 NBA 或 NHL 賽場出現符合千場歷史回測的轉折訊號時，雲端系統會第一時間把精簡數據送到這裡。\n\n"
+                f"📌 提醒：測試訊號皆附有專屬帳號識別碼，請勿直接轉發至公開群組，祝觀賽愉快！"
+            )
+            send_tg_message(chat_id, welcome_text)
+            print(f"🎉 新增測試訂閱者：{first_name} ({chat_id})")
+
+    if max_update_id > offset:
+        with open(OFFSET_FILE, "w") as f:
+            f.write(str(max_update_id))
+
+    save_subscribers(subs)
+    return subs
+
+def send_tg_message(chat_id: str, text: str):
+    if not TG_BOT_TOKEN:
+        return
+    url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage"
+    payload = {
+        "chat_id": chat_id,
+        "text": text,
+        "parse_mode": "Markdown"
+    }
+    requests.post(url, json=payload, timeout=10)
+
+def broadcast_radar_alert(message: str):
+    """同步新名單並對所有有效測試員發送帶隱形浮水印的推播"""
+    subs = sync_new_subscribers()
+    count = 0
+    for chat_id, info in subs.items():
+        if info.get("active", True):
+            wm = encode_watermark(chat_id)
+            protected_msg = f"{message}{wm}"
+            send_tg_message(chat_id, protected_msg)
+            count += 1
+    print(f"📡 已完成 Telegram 一對一推播，共發送給 {count} 位測試員。")
+
+if __name__ == "__main__":
+    # 單獨執行此檔可測試收單與發送測試訊息
+    broadcast_radar_alert("🔔 【系統連線測試】Samuel 跨界運動量化雷達已成功連接 Telegram 推播通道！")

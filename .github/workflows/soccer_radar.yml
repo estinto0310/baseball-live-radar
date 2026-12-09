@@ -13,14 +13,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: |
+      - name: Install Playwright
+        run: |
           pip install requests playwright
-          playwright install chromium
-      - env:
+          playwright install chromium --with-deps
+      - name: Run Radar
+        env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
         run: python soccer_radar.py
-      - run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+      - name: Commit Records
+        run: |
+          git config --global user.name 'github-actions[bot]'
+          git config --global user.email 'github-actions[bot]@users.noreply.github.com'
           git add soccer_delta4_records.csv
-          git diff --staged --quiet || (git commit -m "Update Soccer Delta-4 records" && git pull --rebase && git push)
+          git diff --staged --quiet || (git commit -m 'Update Soccer Delta-4 records' && git pull --rebase && git push)

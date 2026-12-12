@@ -23,7 +23,13 @@ jobs:
         run: python soccer_radar.py
       - name: Commit Records
         run: |
-          git config --global user.name 'github-actions[bot]'
-          git config --global user.email 'github-actions[bot]@users.noreply.github.com'
-          git add soccer_delta4_records.csv
-          git diff --staged --quiet || (git commit -m 'Update Soccer Delta-4 records' && git pull --rebase && git push)
+          if [ -f soccer_delta4_records.csv ]; then
+            git config --global user.name 'github-actions[bot]'
+            git config --global user.email 'github-actions[bot]@users.noreply.github.com'
+            git add soccer_delta4_records.csv
+            git diff --staged --quiet || git commit -m 'Update Soccer Delta-4 records'
+            git pull --rebase origin main || true
+            git push origin main
+          else
+            echo 'No new soccer records generated in this run.'
+          fi

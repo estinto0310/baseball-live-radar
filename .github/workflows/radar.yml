@@ -33,6 +33,7 @@ jobs:
       - name: Run NHL & NBA Radar Logger
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
         run: |
           python radar_cloud.py
 

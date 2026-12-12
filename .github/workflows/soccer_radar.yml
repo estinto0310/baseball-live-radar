@@ -13,14 +13,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install Playwright
+      - name: Install Playwright & Xvfb
         run: |
+          sudo apt-get update && sudo apt-get install -y xvfb
           pip install requests playwright
           playwright install chromium --with-deps
       - name: Run Radar
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
-        run: python soccer_radar.py
+        run: xvfb-run --auto-servernum python soccer_radar.py
       - name: Commit Records
         run: |
           if [ -f soccer_delta4_records.csv ]; then
@@ -30,6 +31,4 @@ jobs:
             git diff --staged --quiet || git commit -m 'Update Soccer Delta-4 records'
             git pull --rebase origin main || true
             git push origin main
-          else
-            echo 'No new soccer records generated in this run.'
           fi

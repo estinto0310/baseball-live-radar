@@ -60,6 +60,7 @@ def send_iphone_alert(title, message, priority="high", tags="rotating_light"):
             timeout=10
         )
         print(f"📲 [已推播] {title}")
+        if os.environ.get("TG_BOT_TOKEN"): requests.post(f"https://api.telegram.org/bot{os.environ['TG_BOT_TOKEN']}/sendMessage", json={"chat_id": "1037730962", "text": f"*{title}*\n{message}", "parse_mode": "Markdown"}, timeout=10)
     except Exception as e:
         print(f"⚠️ 推播失敗: {e}")
 

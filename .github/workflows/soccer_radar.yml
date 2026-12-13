@@ -13,15 +13,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install Playwright & Xvfb
-        run: |
-          sudo apt-get update && sudo apt-get install -y xvfb
-          pip install requests playwright
-          playwright install chromium --with-deps
+      - name: Install Dependencies
+        run: pip install requests
       - name: Run Radar
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
-        run: xvfb-run --auto-servernum python soccer_radar.py
+        run: python -u soccer_radar.py
       - name: Commit Records
         run: |
           if [ -f soccer_delta4_records.csv ]; then
